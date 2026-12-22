@@ -1,6 +1,8 @@
-# Chess Analytics browser preview
+# Chess Analytics
 
-Run `./start.command` on a Mac or use Node 22+ and run `npm ci && npm run dev` in `frontend`. Open http://localhost:5174. The preview runs independently of the Java backend. The existing local app on port 3000 has its own data.
+[Open Chess Analytics](https://chess-analytics-dj.vercel.app/)
+
+Run `./start.command` on a Mac or use Node 22+ and run `npm ci && npm run dev` in `frontend`. Open http://localhost:5174. The app runs independently of the legacy Java backend.
 
 ## Design and storage
 
@@ -10,11 +12,15 @@ Run `./start.command` on a Mac or use Node 22+ and run `npm ci && npm run dev` i
 * Public usernames are sent to the read-only function in `frontend/api/games.mjs` and the selected platform. Responses can be cached for five minutes. The function has no database. Avoid logging full requests if adding analytics later.
 * PGN files are parsed in a worker. Saved records contain summaries, not full moves. A record belongs to a player and source. Two accounts in the same game count as two player results. Separate PGN and online profiles can overlap.
 * IndexedDB is local to this browser profile and site address. Losing browser data or switching domains can leave the library empty. Use My library → Export backup, then Restore to move between browsers. Backups contain readable account names and game summaries. Keep them private.
-* This branch does not migrate H2 data or change the live Render instance.
+* The legacy H2 database remains separate from the browser library.
 
-## Deployment candidate
+## Production
 
-Use `frontend` as the Vercel project root with the Vite preset. The production route needs the Node function alongside the static build. Plain static hosting alone only supports PGN and backup imports. Before switching domains, verify both platforms from the deployed region, rate limits, backup restore and mobile layout. Keep Hobby usage within its personal, noncommercial terms and free limits.
+Vercel serves the Vite build and the Node game lookup function from the `frontend` project root. Use `main` for production releases.
+
+### Moving your library to the new address
+
+Browser storage is separate for each address. Open the [old site](https://chess-analytics-preview.vercel.app/) in the browser profile where you saved games. Choose **My library → Export backup**. Open the [new site](https://chess-analytics-dj.vercel.app/) and choose **My library → Restore** to import that JSON file. The original library stays in place.
 
 ## Checks
 
@@ -22,9 +28,10 @@ From `frontend`, run `npm run build` and `node --test tests/*.test.mjs`. The tes
 
 ---
 
-## Previous Java application
+<details>
+<summary>Legacy Java application and API reference</summary>
 
-# Chess Analytics
+# Chess Analytics (legacy)
 
 A personal chess analytics web application that helps you track, analyze, and visualize your chess games across multiple platforms. Import your games from Chess.com, Lichess, or upload PGN files directly to get comprehensive statistics and beautiful activity heatmaps.
 
@@ -288,3 +295,5 @@ java -version
 - SHA-256 hash for duplicate detection
 - Rate limiting compliance for Chess.com (500ms delays) and Lichess APIs
 - Indexed database queries for analytics performance
+
+</details>
