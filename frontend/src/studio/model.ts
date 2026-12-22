@@ -1,13 +1,20 @@
 export type Site = 'Lichess' | 'Chess.com' | 'PGN'
 export type Game = {
   id: string
+  at?: number
   date: string
   color: 'White' | 'Black'
   opponent: string
   speed: string
   result: 'Win' | 'Draw' | 'Loss'
 }
-export type Player = { name: string; site: Site; games: Game[]; next?: string }
+export type Player = {
+  name: string
+  site: Site
+  games: Game[]
+  next?: string
+  remaining?: number
+}
 export const key = (p: Pick<Player, 'name' | 'site'>) =>
   p.site + ' / ' + p.name.toLowerCase()
 export const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -28,8 +35,8 @@ export function merge(players: Player[], incoming: Player) {
   return [
     {
       ...incoming,
-      games: Array.from(games.values()).sort((a, b) =>
-        b.date.localeCompare(a.date),
+      games: Array.from(games.values()).sort(
+        (a, b) => b.date.localeCompare(a.date) || (b.at ?? 0) - (a.at ?? 0),
       ),
     },
     ...players.filter((p) => p !== old),
@@ -47,11 +54,17 @@ export function restore(text: string): Player[] {
         str(p.name) &&
         ['Lichess', 'Chess.com', 'PGN'].includes(p.site) &&
         (!p.next || str(p.next)) &&
+        (p.remaining === undefined ||
+          (Number.isSafeInteger(p.remaining) && p.remaining >= 0)) &&
         Array.isArray(p.games) &&
         p.games.length &&
         p.games.every(
           (g: Game) =>
             g &&
+            (g.at === undefined ||
+              (Number.isSafeInteger(g.at) &&
+                g.at >= 0 &&
+                iso(new Date(g.at)) === g.date)) &&
             str(g.id) &&
             str(g.opponent) &&
             str(g.speed) &&

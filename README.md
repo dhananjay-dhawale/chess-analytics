@@ -4,7 +4,9 @@ Run `./start.command` on a Mac or use Node 22+ and run `npm ci && npm run dev` i
 
 ## Design and storage
 
-* Search one player, then load more history as needed. The first page contains the latest active Chess.com month or up to 200 Lichess games. Stats reflect only saved games and the selected filters. The example is synthetic and is never merged into your library.
+* Search one player, then load more history as needed. The first page contains the latest active Chess.com month or up to 25 Lichess games. Reopening a saved player uses the local library immediately.
+* **Sync new games** fetches Lichess games since the newest saved start timestamp, or Chess.com months back through the last saved end date. Older saves use midnight UTC for the first update. Overlapping game IDs are deduplicated. Upstream publication delays or long-running games that started before the saved Lichess timestamp may require a fresh import.
+* **Sync older games** runs serially in the current tab, one Chess.com month or up to 200 Lichess games at a time. Stop and resume at any time. Completed batches and their continuation are stored together. Stats reflect only saved games and the selected filters. The example is synthetic and is never merged into your library.
 * Public usernames are sent to the read-only function in `frontend/api/games.mjs` and the selected platform. Responses can be cached for five minutes. The function has no database. Avoid logging full requests if adding analytics later.
 * PGN files are parsed in a worker. Saved records contain summaries, not full moves. A record belongs to a player and source. Two accounts in the same game count as two player results. Separate PGN and online profiles can overlap.
 * IndexedDB is local to this browser profile and site address. Losing browser data or switching domains can leave the library empty. Use My library → Export backup, then Restore to move between browsers. Backups contain readable account names and game summaries. Keep them private.

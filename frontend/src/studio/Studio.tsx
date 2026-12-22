@@ -16,6 +16,7 @@ import {
   ChessKnight,
 } from 'lucide-react'
 import { Game, Player, Site, key, n, merge, restore, sample } from './model'
+import { page, sync } from './sync'
 import { Dashboard } from './Dashboard'
 import { Knight } from './Knight'
 import '@fontsource-variable/manrope'
@@ -48,21 +49,28 @@ export default function Studio() {
   const [light, theme] = useState(localStorage.getItem('theme') === 'light')
   const [error, warn] = useState('')
   const [busy, working] = useState('Opening library…')
+  const [notice, notify] = useState('')
+  const controller = useRef<AbortController | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const example = useMemo(sample, [])
   const current = players.find((p) => key(p) === selected)
   const combined = useMemo(
     () =>
-      players
-        .flatMap((p) => p.games)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [players],
+      current
+        ? []
+        : players
+            .flatMap((p) => p.games)
+            .sort((a, b) => b.date.localeCompare(a.date)),
+    [players, current],
   )
   const games = current?.games ?? (players.length ? combined : example)
   useEffect(() => {
     get<Player[]>(db)
-      .then((data) => save(data ?? []))
+      .then((data) => {
+        save(data ?? [])
+        if (data?.length === 1) select(key(data[0]))
+      })
       .catch(() =>
         warn('Browser storage unavailable. Allow site data and reload.'),
       )
@@ -82,51 +90,33 @@ export default function Studio() {
     )
   }
   async function commit(data: Player[], id: string) {
+    notify('')
     await set(db, data)
     save(data)
     show(id)
   }
-  async function load(
-    player: Pick<Player, 'site' | 'name'>,
-    cursor?: string,
-    pgn?: File,
-  ) {
+  async function load(player: Pick<Player, 'site' | 'name'>, pgn?: File) {
     if (busy) return
     warn('')
-    working(
-      pgn ? 'Reading PGN…' : cursor ? 'Loading history…' : 'Finding games…',
-    )
+    notify('')
+    const saved = players.find((p) => key(p) === key(player))
+    if (saved && !pgn) {
+      show(key(saved))
+      notify('Opened saved games. Use Sync new games to check for updates.')
+      return
+    }
+    working(pgn ? 'Reading PGN…' : 'Finding games…')
     try {
-      let batch: { games: Game[]; next?: string }
-      if (pgn) batch = { games: await parse(pgn, player.name) }
-      else {
-        const params = new URLSearchParams({
-          site: player.site,
-          name: player.name,
-          cursor: cursor || '',
-        })
-        const res = await fetch('/api/games?' + params)
-        if (!res.headers.get('content-type')?.includes('json'))
-          throw Error('Game service unavailable. Try importing a PGN.')
-        const body = await res.json()
-        if (!res.ok) throw Error(body.error)
-        batch = body
-      }
+      const batch = pgn
+        ? { games: await parse(pgn, player.name) }
+        : await page(player, new AbortController().signal)
       if (!batch.games.length)
         throw Error(
           pgn
             ? 'No finished games matched that username and date. Check the PGN headers.'
             : 'No completed games were found for this player.',
         )
-      const old = players.find((p) => key(p) === key(player))
-      // Keep the saved pagination position only when the new page overlaps it.
-      const known = new Set(old?.games.map((g) => g.id))
-      const overlaps = batch.games.some((g) => known.has(g.id))
-      const next = old && !cursor && overlaps ? old.next : batch.next
-      await commit(
-        merge(players, { ...player, games: batch.games, next }),
-        key(player),
-      )
+      await commit(merge(players, { ...player, ...batch }), key(player))
       edit('')
     } catch (e) {
       warn(
@@ -135,6 +125,56 @@ export default function Studio() {
           : 'Could not save games. Check browser storage.',
       )
     } finally {
+      working('')
+    }
+  }
+  async function runSync(player: Player, mode: 'new' | 'older') {
+    if (busy || controller.current) return
+    const request = new AbortController()
+    controller.current = request
+    const history = mode === 'older'
+    warn('')
+    notify('')
+    working(history ? 'Syncing history…' : 'Checking for games…')
+    try {
+      const result = await sync(
+        players,
+        player,
+        mode,
+        request.signal,
+        async (data) => {
+          await set(db, data)
+          save(data)
+        },
+        (pages, count) => {
+          working(
+            history
+              ? n(count) +
+                  ' added · ' +
+                  pages +
+                  (pages === 1 ? ' batch saved' : ' batches saved')
+              : 'Checking for games…',
+          )
+        },
+      )
+      notify(
+        (history ? 'History synced. ' : '') +
+          (result.added
+            ? n(result.added) +
+              ' new ' +
+              (result.added === 1 ? 'game' : 'games') +
+              ' saved.'
+            : 'Already up to date.'),
+      )
+    } catch (e) {
+      if (request.signal.aborted)
+        notify(
+          history ? 'Paused. Resume with Sync older games.' : 'Sync stopped.',
+        )
+      else
+        warn(e instanceof Error ? e.message : 'Could not sync. Please retry.')
+    } finally {
+      controller.current = null
       working('')
     }
   }
@@ -243,7 +283,9 @@ export default function Studio() {
                 onChange={(e) => edit(e.target.value)}
               />
               <button className="primary" disabled={!!busy} aria-live="polite">
-                {busy || (site === 'PGN' ? 'Choose PGN' : 'Analyze')}
+                {controller.current
+                  ? 'Syncing…'
+                  : busy || (site === 'PGN' ? 'Choose PGN' : 'Analyze')}
                 <ArrowRight />
               </button>
             </form>
@@ -254,7 +296,7 @@ export default function Studio() {
               accept=".pgn"
               onChange={(e) => {
                 const f = e.target.files?.[0]
-                if (f) load({ site: 'PGN', name: name.trim() }, undefined, f)
+                if (f) load({ site: 'PGN', name: name.trim() }, f)
                 e.target.value = ''
               }}
             />
@@ -317,7 +359,12 @@ export default function Studio() {
                 <select
                   aria-label="Saved player"
                   value={selected}
-                  onChange={(e) => select(e.target.value)}
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    select(e.target.value)
+                    notify('')
+                    warn('')
+                  }}
                 >
                   <option value="">All players</option>
                   {players.map((p) => (
@@ -337,24 +384,32 @@ export default function Studio() {
                 · {current?.site || 'All accounts'}
                 {current?.next ? ' · Partial history' : ''}
               </span>
-              {current && current.site !== 'PGN' && (
+              {current && current.site !== 'PGN' && !busy && (
                 <>
-                  <button disabled={!!busy} onClick={() => load(current)}>
+                  <button onClick={() => runSync(current, 'new')}>
                     <RefreshCw />
-                    Refresh latest
+                    Sync new games
                   </button>
                   {current.next && (
-                    <button
-                      disabled={!!busy}
-                      onClick={() => load(current, current.next)}
-                    >
+                    <button onClick={() => runSync(current, 'older')}>
                       <Plus />
-                      Load older games
+                      Sync older games
+                      {current.remaining
+                        ? ' (' + current.remaining + ' mo.)'
+                        : ''}
                     </button>
                   )}
                 </>
               )}
-              {busy && <small>{busy}</small>}
+              {!current && !busy && players.some((p) => p.site !== 'PGN') && (
+                <span>Select a player to sync games.</span>
+              )}
+              <span role="status">{busy || notice}</span>
+              {controller.current && (
+                <button onClick={() => controller.current?.abort()}>
+                  Stop
+                </button>
+              )}
             </div>
           )}
           <Dashboard key={selected + ':' + games[0]?.date} games={games} />
@@ -382,7 +437,14 @@ export default function Studio() {
         )}
         {players.map((p) => (
           <div className="row saved" key={key(p)}>
-            <button onClick={() => show(key(p))}>
+            <button
+              disabled={!!busy}
+              onClick={() => {
+                warn('')
+                notify('')
+                show(key(p))
+              }}
+            >
               {p.name}
               <small>
                 {p.site} · {n(p.games.length)}{' '}

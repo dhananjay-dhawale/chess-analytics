@@ -75,8 +75,46 @@ test('lichess pages use a non-overlapping time boundary', async (t) => {
     }),
   )
   t.mock.method(globalThis, 'fetch', async () => new Response(rows.join('\n')))
-  const { body } = await lookup('site=Lichess&name=Ana')
+  const { body } = await lookup('site=Lichess&name=Ana&cursor=1700000000001')
   assert.equal(body.games.length, 200)
   assert.equal(body.games[0].result, 'Win')
   assert.equal(body.next, '1699999999800')
+})
+
+test('first Lichess page asks for just 25 games plus a continuation', async (t) => {
+  const f = t.mock.method(globalThis, 'fetch', async () => new Response(''))
+  await lookup('site=Lichess&name=Ana')
+  assert.equal(
+    new URL(f.mock.calls[0].arguments[0]).searchParams.get('max'),
+    '26',
+  )
+})
+test('incremental Lichess request uses both boundaries', async (t) => {
+  const f = t.mock.method(globalThis, 'fetch', async () => new Response(''))
+  await lookup('site=Lichess&name=Ana&since=1700000000000&cursor=1750000000000')
+  const query = new URL(f.mock.calls[0].arguments[0]).searchParams
+  assert.equal(query.get('since'), '1700000000000')
+  assert.equal(query.get('until'), '1750000000000')
+})
+test('Chess.com stops at the saved month and excludes earlier results', async (t) => {
+  const game = {
+    white: { username: 'Ana', result: 'win' },
+    black: { username: 'Bob' },
+  }
+  const fixtures = [
+    { archives: ['/2023/10', '/2023/11'] },
+    {
+      games: [
+        { ...game, end_time: 1699999999 },
+        { ...game, end_time: 1700000001 },
+      ],
+    },
+  ]
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(fixtures.shift()),
+  )
+  const { body } = await lookup('site=Chess.com&name=Ana&since=1700000000000')
+  assert.equal(body.games.length, 1)
+  assert.equal(body.games[0].at, 1700000001000)
+  assert.equal(body.next, undefined)
 })
