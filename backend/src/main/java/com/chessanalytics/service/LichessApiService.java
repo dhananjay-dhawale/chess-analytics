@@ -69,7 +69,7 @@ public class LichessApiService {
         this.accountRepository = accountRepository;
     }
 
-    @Transactional
+    // Let the repository commit the job before the async worker reads it.
     public UploadJob startImport(Account account) {
         if (account.getPlatform() != Platform.LICHESS) {
             throw new IllegalArgumentException("Account must be Lichess platform");

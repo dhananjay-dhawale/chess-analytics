@@ -30,6 +30,7 @@ export function AccountManager({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [importingId, setImportingId] = useState<number | null>(null);
   const [showImportConfirm, setShowImportConfirm] = useState<Account | null>(null);
+  const [jobError, setJobError] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<UploadJob | null>(null);
   const pollingRef = useRef<number | null>(null);
   const initialSelectionDone = useRef(false);
@@ -66,26 +67,35 @@ export function AccountManager({
       return;
     }
 
+    setJobError(null);
     let isActive = true;
+    let failures = 0;
 
     const poll = async () => {
       try {
         const status = await getJobStatus(activeJob.accountId, activeJob.jobId);
         if (!isActive) return;
 
+        failures = 0;
         setJobStatus(status);
 
-        if (status.status === 'COMPLETED') {
+        if (status.status === 'COMPLETED' || status.status === 'FAILED') {
+          if (status.status === 'FAILED') {
+            setJobError(status.errorMessage || 'Import failed. Please try again.');
+          }
           onJobComplete?.();
           fetchAccounts(); // Refresh to get updated game count
-        } else if (status.status === 'FAILED') {
-          // Keep showing the error
         } else {
           pollingRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
         }
       } catch (err) {
         if (!isActive) return;
-        console.error('Failed to poll job status:', err);
+        if (++failures <= 3) {
+          pollingRef.current = window.setTimeout(poll, failures * POLL_INTERVAL_MS);
+        } else {
+          setJobError('Lost connection to the import. It may still be running. Refresh to check your game count.');
+          onJobComplete?.();
+        }
       }
     };
 
@@ -263,6 +273,7 @@ export function AccountManager({
         </button>
       </div>
 
+      {jobError && <div role="alert" className="error-message">{jobError}</div>}
       {error && <div className="error-message">{error}</div>}
 
       {accounts.length === 0 ? (
@@ -307,7 +318,7 @@ export function AccountManager({
                 )}
 
                 <div className="account-actions">
-                  {onImportStarted && (
+                  {onImportStarted && account.platform !== 'OTHER' && (
                     <button
                       className="sync-account-button"
                       onClick={(e) => {

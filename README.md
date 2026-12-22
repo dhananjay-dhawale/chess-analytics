@@ -93,6 +93,13 @@ chess-analytics/
 - Maven 3.8+
 - Node.js 18+ (for frontend)
 
+### Local launch on macOS
+
+Double-click `start.command` or run `./start.command` in the repository root.
+Keep Terminal open while using the app. Press Ctrl+C to stop both servers.
+The launcher uses the local database in this checkout's `data` folder.
+A fresh clone starts empty. The hosted site uses a separate database.
+
 ### Running the Backend
 
 ```bash
@@ -110,7 +117,7 @@ npm install
 npm run dev
 ```
 
-The frontend will be available at `http://localhost:5173`
+The frontend will be available at `http://localhost:3000`
 
 ### Database
 

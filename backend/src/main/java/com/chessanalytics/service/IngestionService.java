@@ -69,7 +69,7 @@ public class IngestionService {
      *
      * @return The created job for progress tracking
      */
-    @Transactional
+    // Let the repository commit the job before the async worker reads it.
     public UploadJobResponse uploadPgn(Account account, MultipartFile file) throws IOException {
         // Save file with unique name
         String originalFilename = file.getOriginalFilename();

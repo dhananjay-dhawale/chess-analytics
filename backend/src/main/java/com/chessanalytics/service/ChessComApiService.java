@@ -106,7 +106,7 @@ public class ChessComApiService {
      * @return The created job for progress tracking
      * @throws IllegalArgumentException if account is not Chess.com
      */
-    @Transactional
+    // Let the repository commit the job before the async worker reads it.
     public UploadJob startImport(Account account) {
         if (account.getPlatform() != Platform.CHESS_COM) {
             throw new IllegalArgumentException("Account must be Chess.com platform");
@@ -172,6 +172,7 @@ public class ChessComApiService {
             // Step 4: Process each archive sequentially
             int totalGamesFound = 0;
             int archivesProcessed = 0;
+            int failedArchives = 0;
             AtomicInteger processedCount = new AtomicInteger(0);
             AtomicInteger duplicateCount = new AtomicInteger(0);
             AtomicInteger pendingUpdates = new AtomicInteger(0);
@@ -217,7 +218,7 @@ public class ChessComApiService {
                     Thread.currentThread().interrupt();
                     throw new RuntimeException("Import interrupted", e);
                 } catch (Exception e) {
-                    // Log error but continue with next archive
+                    failedArchives++;
                     log.warn("Job {}: Failed to process archive {}: {}",
                         jobId, archiveUrl, e.getMessage());
                     archivesProcessed++;
@@ -228,7 +229,13 @@ public class ChessComApiService {
             // Final progress update
             self.updateJobProgress(jobId, processedCount.get(), duplicateCount.get());
 
-            // Mark completed and update lastSyncAt
+            // Keep the previous sync date so a retry includes missed months.
+            if (failedArchives > 0) {
+                self.markJobFailed(jobId, "Could not import " + failedArchives + " of " + archives.size()
+                    + " Chess.com archives. Retry sync to load missing games.");
+                return;
+            }
+
             self.markJobCompleted(jobId, account.getId(), syncStartTime);
             log.info("Job {} completed: {} archives processed, {} total games",
                 jobId, archivesProcessed, totalGamesFound);
